@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { motion } from "framer-motion";
 import {
   Download,
@@ -22,7 +23,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { CustomCursor } from "@/components/custom-cursor";
 import { useGlobalState } from "@/contexts/global-context";
-import { EGGS, POZA_DATA, SITE } from "@/lib/constants";
+import { EGGS, POZA_DATA, SITE, STREET_PATH } from "@/lib/constants";
 
 export default function ResumePage() {
   const { addEasterEgg } = useGlobalState();
@@ -168,14 +169,22 @@ export default function ResumePage() {
               >
                 <div className="flex items-center gap-1">
                   <Mail className="h-4 w-4" aria-hidden="true" />
-                  <span>kpozadev@gmail.com</span>
+                  <span>{POZA_DATA.email}</span>
                 </div>
-                <div className="flex items-center gap-1">
-                  <MapPin className="h-4 w-4" aria-hidden="true" />
+                {/* Hidden way into Poza Street */}
+                <Link
+                  href={STREET_PATH}
+                  aria-label={`${POZA_DATA.location} · ${POZA_DATA.remote}. Take the pin to Lagos`}
+                  className="group flex items-center gap-1 hover:text-[var(--primary-color)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--primary-color)]"
+                >
+                  <MapPin
+                    className="h-4 w-4 motion-safe:transition-transform group-hover:-translate-y-1"
+                    aria-hidden="true"
+                  />
                   <span>
                     {POZA_DATA.location} · {POZA_DATA.remote}
                   </span>
-                </div>
+                </Link>
               </motion.div>
 
               {/* Social Links */}
@@ -280,12 +289,12 @@ export default function ResumePage() {
               <Card className="border-[var(--border-color)] bg-transparent">
                 <CardHeader>
                   <CardTitle className="text-[var(--text-color)]">
-                    Bachelor of Science in Biology
+                    {POZA_DATA.education.degree}
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
                   <p className="text-[var(--text-color)]">
-                    Lagos State University, Lagos, Nigeria
+                    {POZA_DATA.education.school}, {POZA_DATA.education.location}
                   </p>
                 </CardContent>
               </Card>

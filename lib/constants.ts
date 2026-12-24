@@ -96,6 +96,16 @@ export const EGGS = {
     points: 20,
     label: "Contact: Submit form",
   },
+  STREET_FOUND: {
+    id: "street-found",
+    points: 20,
+    label: "Resume: Take the pin to Lagos",
+  },
+  STREET_COMPLETE: {
+    id: "street-complete",
+    points: 50,
+    label: "Poza Street: Finish the whole route",
+  },
 } as const;
 
 export const ALL_EGGS = [
@@ -105,7 +115,12 @@ export const ALL_EGGS = [
   EGGS.PROJECTS_TITLE,
   EGGS.RESUME_DOWNLOAD,
   EGGS.CONTACT_SUBMIT,
+  EGGS.STREET_FOUND,
+  EGGS.STREET_COMPLETE,
 ];
+
+// The hidden 3D version of the resume (app/secret/street)
+export const STREET_PATH = "/secret/street";
 
 export const UI = {
   // Floating button sizing/placement
@@ -154,6 +169,12 @@ export const POZA_DATA = {
   name: "James Alaribe",
   alias: "Poza",
   role: "Software Developer",
+  email: "kpozadev@gmail.com",
+  education: {
+    degree: "Bachelor of Science in Biology",
+    school: "Lagos State University",
+    location: "Lagos, Nigeria",
+  },
   location: "Lagos, Nigeria",
   remote: "Remote, working worldwide",
   experience: "4+ years",

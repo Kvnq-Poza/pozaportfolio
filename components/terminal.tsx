@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, TerminalIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { STREET_PATH } from "@/lib/constants";
 
 interface TerminalHistory {
   command: string;
@@ -41,6 +42,7 @@ const AVAILABLE_PATHS = [
   "/resume",
   "/contact",
   "/secret",
+  STREET_PATH,
 ] as const;
 
 const MAX_HISTORY_LINES = 600;
@@ -198,7 +200,10 @@ export function Terminal({
           return;
 
         case "ls":
-          if (currentPath === "/") {
+          // Hidden: the only place the street is listed
+          if (/^\/?secret\/?$/.test(args[0] ?? "")) {
+            showOutput(commandStr, ["../", "street/"]);
+          } else if (currentPath === "/") {
             showOutput(commandStr, [
               "about/",
               "projects/",

@@ -1,6 +1,7 @@
 "use client"
 
 import React, { useState, useEffect, useCallback } from "react"
+import Link from "next/link"
 import { motion, AnimatePresence } from "framer-motion"
 import { CustomCursor } from "@/components/custom-cursor"
 import { Button } from "@/components/ui/button"
@@ -8,7 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Trophy, Star, Shuffle, RotateCcw, Clock, Target, Crown, Sparkles, Eye, Download, Mail, Egg, Heading } from 'lucide-react'
 import { useGlobalState } from "@/contexts/global-context"
-import { ALL_EGGS } from "@/lib/constants"
+import { ALL_EGGS, STREET_PATH } from "@/lib/constants"
 
 interface MemoryCard {
   id: number
@@ -235,6 +236,13 @@ const SecretPage = () => {
               <p className="text-base md:text-lg lg:text-xl max-w-3xl mx-auto font-mono px-4" style={{ color: "var(--text-secondary)" }}>
                 Play the memory game and see your Easter Egg progress below. Eggs are collected on other pages.
               </p>
+              <Link
+                href={STREET_PATH}
+                className="inline-flex min-h-11 items-center font-mono font-bold underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--primary-color)]"
+                style={{ color: "var(--primary-color)" }}
+              >
+                There is a door at the back. It opens onto Lagos.
+              </Link>
             </div>
 
             {/* Game Stats */}
