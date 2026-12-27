@@ -85,12 +85,14 @@ export function StreetClient() {
       setPhase("failed");
     };
     const boot = async () => {
-      const { StreetGame } = await import("@/lib/street/game");
       const font = root.current
         ? getComputedStyle(root.current).getPropertyValue("--font-danfo").trim()
         : "";
-      // Signs are painted once, so the face has to be there first
-      await document.fonts.load(`40px ${font}`, "POZA").catch(() => []);
+      const [{ StreetGame }] = await Promise.all([
+        import("@/lib/street/game"),
+        // Signs are painted once, so the face has to be there first
+        document.fonts.load(`40px ${font}`, "POZA").catch(() => []),
+      ]);
       if (cancelled || !canvas.current || !map.current) return;
       game.current = new StreetGame({
         canvas: canvas.current,

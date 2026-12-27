@@ -384,7 +384,9 @@ function createScreen(font: string, w: number, h: number) {
       if (!project || wanted === projectId) return;
       wanted = projectId;
       const image = new Image();
-      image.onload = () => {
+      image.src = project.image;
+      // Decoded first, off the main thread: some are 3500 pixels wide
+      image.decode().then(() => {
         const g = texture.image.getContext("2d");
         if (!g || wanted !== projectId) return;
         const bar = height * 0.17;
@@ -403,8 +405,7 @@ function createScreen(font: string, w: number, h: number) {
         g.font = `${bar * 0.46}px ${font}`;
         g.fillText(project.year, width - 30, height - bar / 2);
         texture.needsUpdate = true;
-      };
-      image.src = project.image;
+      }).catch((error: unknown) => console.warn("A billboard stays blank:", error));
     },
   };
   return { mesh, screen };

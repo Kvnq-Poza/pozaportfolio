@@ -22,6 +22,7 @@ import { PARTY_SPOTS, Party, STAGE_WASH } from "./party";
 import { Crowd, type Person } from "./people";
 import { MIDDLE_M, Physics, VEHICLES } from "./physics";
 import { Glow } from "./glow";
+import { forgetShapes } from "./kit";
 import { LADDER, pickQuality, type Quality } from "./quality";
 import { Solids } from "./solids";
 import { BANTER, BOARDS, CAST, CAST_IDS, CHAPTERS, DESKS, PARTY_POST, PROLOGUE, chapterById, isOpen, type CastId, type Chapter, type ChapterId, type Delivery, type Line } from "./story";
@@ -246,6 +247,7 @@ export class StreetGame {
     this.party = new Party();
     this.scene.add(this.sky.group, this.city.group, this.danfo.group, this.traffic.group, this.crowd.group, this.party.group, this.herd.group);
     this.loose = createLoose(this.scene, this.city.materials);
+    forgetShapes();
     this.parcel = this.createParcel();
     for (let i = 0; i < 10; i++) this.beacons.push(this.createBeacon());
     for (let i = 0; i < quality.lamps; i++) {
@@ -267,7 +269,6 @@ export class StreetGame {
     this.me.played = true;
     Object.assign(this.me, { x: this.player.x, z: this.player.z, hidden: false });
     this.pickNextChapter();
-    this.showBoards();
     this.relight();
     this.lookAt.set(this.player.x, 1.8, this.player.z);
     this.observer = new ResizeObserver(() => this.resize());
@@ -278,8 +279,13 @@ export class StreetGame {
   }
 
   private async load(manager: THREE.LoadingManager, look: LookId) {
-    const share = { surfaces: 0, avatar: 0 };
-    const report = () => this.events.onLoad(share.surfaces * 0.4 + share.avatar * 0.6);
+    const share = { surfaces: 0, avatar: 0, figures: 0, physics: 0 };
+    const report = () => this.events.onLoad(0.1 + share.surfaces * 0.2 + share.avatar * 0.3 + share.figures * 0.2 + share.physics * 0.2);
+    const arrived = (part: "figures" | "physics") => <T,>(value: T) => {
+      share[part] = 1;
+      report();
+      return value;
+    };
     const surfaces = new Promise<void>((resolve, reject) => {
       manager.onProgress = (_, loaded, total) => {
         share.surfaces = Math.max(share.surfaces, loaded / total);
@@ -288,14 +294,17 @@ export class StreetGame {
       manager.onLoad = () => resolve();
       manager.onError = (url) => reject(new Error(`Could not load ${url}`));
     });
+    // The city's shaders need nothing from the network, so they are built while the files arrive
+    const city = this.compile(this.scene);
     const [figures, physics, avatar] = await Promise.all([
-      loadFigures(),
-      Physics.create(this.city.colliders, this.crowd.people.length, this.traffic.vehicles.map(({ kind }) => kind)),
+      loadFigures().then(arrived("figures")),
+      Physics.create(this.city.colliders, this.crowd.people.length, this.traffic.vehicles.map(({ kind }) => kind)).then(arrived("physics")),
       Avatar.load((part) => {
         share.avatar = part;
         report();
       }),
       surfaces,
+      city,
     ]);
     if (this.abort.signal.aborted) return physics.dispose();
     this.populate(physics);
@@ -316,6 +325,7 @@ export class StreetGame {
     if (this.abort.signal.aborted) return;
     this.renderer.setAnimationLoop((now) => this.frame(now));
     this.events.onReady();
+    this.showBoards(); // large screenshots nobody can see from the start
     this.prepare(this.wanted);
   }
 

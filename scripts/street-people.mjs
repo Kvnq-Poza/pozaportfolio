@@ -1,4 +1,4 @@
-// Sculpts the people and goats of Poza Street and bakes them to public/street/people.bin.
+// Sculpts the people and goats of Poza Street and bakes them to lib/street/models/people.bin.
 //   node scripts/street-people.mjs
 // Shapes are signed distance fields, blended like clay, then turned into meshes. Each part
 // (skin, blouse, wrapper, hair...) is its own surface, so the seams between them stay crisp.
@@ -543,7 +543,38 @@ const GOATS = {
   ],
 };
 
-/* Pack: a JSON header, then for each model 12-byte vertices and 16-bit indices */
+/* Pack: a JSON header, then each model's numbers. Every value is stored as the step from the one before,
+   low bytes apart from high bytes, which makes the file compress to less than half. figures.ts undoes it. */
+
+/** `stride` values per vertex, `bytes` wide each. */
+const packed = (values, stride, bytes) => {
+  const count = values.length / stride;
+  const out = new Uint8Array(values.length * bytes);
+  const spare = 32 - bytes * 8;
+  for (let part = 0; part < stride; part++) {
+    let last = 0;
+    for (let i = 0; i < count; i++) {
+      const value = values[i * stride + part];
+      const change = ((value - last) << spare) >> spare;
+      const folded = (change << 1) ^ (change >> 31); // small steps either way become small numbers
+      last = value;
+      for (let b = 0; b < bytes; b++) out[b * values.length + part * count + i] = folded >> (8 * b);
+    }
+  }
+  return out;
+};
+/** Triangles mostly use the newest vertices, so each index is stored as how far back it is. */
+const packedIndex = (index) => {
+  const out = new Uint8Array(index.length * 2);
+  let next = 0;
+  index.forEach((value, i) => {
+    const back = next - value;
+    out[i] = back;
+    out[index.length + i] = back >> 8;
+    if (value >= next) next = value + 1;
+  });
+  return out;
+};
 
 const models = [];
 const chunks = [];
@@ -581,10 +612,10 @@ for (const [name, parts] of Object.entries({ ...FIGURES, ...FRIENDS, ...GOATS })
     if (count > 65535) throw new Error(`${name} has too many vertices`);
     models.push({
       name, lod: detail > 2 ? 1 : 0, vertices: count, indices: index.length,
-      position: push(new Int16Array(position.map((v) => Math.round(clamp(v / 3, -1, 1) * 32767)))),
-      normal: push(new Int8Array(normal.map((v) => Math.round(v * 127)))),
-      rig: push(new Uint8Array(Array.from({ length: count }, (_, i) => [region[i], bones[i * 3], bones[i * 3 + 1], bones[i * 3 + 2]]).flat())),
-      index: push(new Uint16Array(index)),
+      position: push(packed(position.map((v) => Math.round(clamp(v / 3, -1, 1) * 32767)), 3, 2)),
+      normal: push(packed(normal.map((v) => Math.round(v * 127)), 3, 1)),
+      rig: push(packed(Array.from({ length: count }, (_, i) => [region[i], bones[i * 3], bones[i * 3 + 1], bones[i * 3 + 2]]).flat(), 4, 1)),
+      index: push(packedIndex(index)),
     });
     console.log(name, `lod${detail > 2 ? 1 : 0}`, count, "vertices", index.length / 3, "triangles");
   }
@@ -594,5 +625,5 @@ header = Buffer.concat([header, Buffer.alloc((4 - (header.length % 4)) % 4, 32)]
 const size = Buffer.alloc(4);
 size.writeUInt32LE(header.length);
 const file = Buffer.concat([size, header, ...chunks]);
-writeFileSync(new URL("../public/street/people.bin", import.meta.url), file);
+writeFileSync(new URL("../lib/street/models/people.bin", import.meta.url), file);
 console.log("people.bin", Math.round(file.length / 1024), "KB");

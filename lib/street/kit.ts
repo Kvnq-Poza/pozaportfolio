@@ -22,15 +22,15 @@ export interface Collider extends Point {
 
 /** A typed array that grows, which costs far less memory than number[]. */
 class Grow<T extends Float32Array | Int8Array | Uint16Array> {
-  private length = 0;
-  constructor(private data: T, private readonly make: (size: number) => T) {}
-  push(...values: number[]) {
-    if (this.length + values.length > this.data.length) {
-      const bigger = this.make(this.data.length * 2);
-      bigger.set(this.data);
-      this.data = bigger;
-    }
-    for (const value of values) this.data[this.length++] = value;
+  length = 0;
+  constructor(public data: T, private readonly make: (size: number) => T) {}
+  /** Makes space for `extra` more numbers, to be written straight into `data`. */
+  reserve(extra: number) {
+    const needed = this.length + extra;
+    if (needed <= this.data.length) return;
+    const bigger = this.make(Math.max(needed, this.data.length * 2));
+    bigger.set(this.data);
+    this.data = bigger;
   }
   take() {
     const exact = this.make(this.length);
@@ -62,9 +62,39 @@ function release(this: THREE.BufferAttribute) {
 const CASTER = new THREE.MeshBasicMaterial();
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0).toNonIndexed();
 const UNIT_PLANE = new THREE.PlaneGeometry(1, 1).toNonIndexed();
-const v = new THREE.Vector3();
 const n = new THREE.Vector3();
 const tint = new THREE.Color();
+
+/** The city repeats the same few shapes thousands of times, and making one costs more than placing it. */
+const shapes = new Map<string, THREE.BufferGeometry>();
+function shape(key: string, make: () => THREE.BufferGeometry) {
+  const known = shapes.get(key) ?? make();
+  shapes.set(key, known);
+  return known;
+}
+/** Call once everything is built. */
+export const forgetShapes = () => shapes.clear();
+
+/** Moves the geometry onto its own middle and returns where that was. three does the same, many times slower. */
+function centre(geometry: THREE.BufferGeometry, p: Float32Array) {
+  const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < p.length; i++) {
+    const axis = i % 3, value = p[i];
+    if (value < low[axis]) low[axis] = value;
+    if (value > high[axis]) high[axis] = value;
+  }
+  const [cx, cy, cz] = low.map((value, axis) => (value + high[axis]) * 0.5);
+  let furthest = 0;
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i] - cx, y = p[i + 1] - cy, z = p[i + 2] - cz;
+    furthest = Math.max(furthest, x * x + y * y + z * z);
+    p[i] = x;
+    p[i + 1] = y;
+    p[i + 2] = z;
+  }
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), Math.sqrt(furthest));
+  return new THREE.Vector3(cx, cy, cz);
+}
 
 /**
  * Collects textured primitives and merges them into one mesh per material, so
@@ -111,30 +141,54 @@ export class Kit {
         new THREE.Vector3(...size)
       )
     );
-    const normals = new THREE.Matrix3().getNormalMatrix(matrix);
-    const p = source.getAttribute("position");
-    const q = source.getAttribute("normal");
-    const t = source.getAttribute("uv");
+    // Plain numbers from here on: this runs for every corner in the city, and decides how long it takes to load
+    const m = matrix.elements;
+    const k = new THREE.Matrix3().getNormalMatrix(matrix).elements;
+    const p = source.getAttribute("position").array;
+    const q = source.getAttribute("normal").array;
+    const t = source.getAttribute("uv").array;
+    const index = source.index?.array;
+    const count = index?.length ?? p.length / 3;
+    const { position, normal, uv, color: paint } = bucket;
+    position.reserve(count * 3);
+    normal.reserve(count * 4);
+    uv.reserve(count * 2);
+    paint.reserve(count * 4);
     const tile = TILE_M[material];
+    const lift = at.y ?? 0;
     // Shift the pattern so neighbouring pieces do not repeat in step
-    const shift = (matrix.elements[12] * 0.37 + matrix.elements[14] * 0.61) % 1;
+    const shift = (m[12] * 0.37 + m[14] * 0.61) % 1;
     tint.set(color);
-    for (let i = 0; i < p.count; i++) {
-      v.fromBufferAttribute(p, i);
-      n.fromBufferAttribute(q, i);
+    const red = tint.r * 65535, green = tint.g * 65535, blue = tint.b * 65535;
+    for (let i = 0; i < count; i++) {
+      const j = index ? index[i] : i;
+      const px = p[j * 3], py = p[j * 3 + 1], pz = p[j * 3 + 2];
+      const qx = q[j * 3], qy = q[j * 3 + 1], qz = q[j * 3 + 2];
       if (cell) {
-        bucket.uv.push(cell[0] + t.getX(i) * cell[2], cell[1] + t.getY(i) * cell[3]);
+        uv.data[uv.length++] = cell[0] + t[j * 2] * cell[2];
+        uv.data[uv.length++] = cell[1] + t[j * 2 + 1] * cell[3];
       } else {
-        const x = v.x * size[0], y = v.y * size[1] + (at.y ?? 0), z = v.z * size[2];
-        const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
-        const [a, b] = ay > ax && ay > az ? [x, z] : ax > az ? [z, y] : [x, y];
-        bucket.uv.push(a / tile + shift, b / tile);
+        const x = px * size[0], y = py * size[1] + lift, z = pz * size[2];
+        const ax = Math.abs(qx), ay = Math.abs(qy), az = Math.abs(qz);
+        const top = ay > ax && ay > az, side = !top && ax > az;
+        uv.data[uv.length++] = (side ? z : x) / tile + shift;
+        uv.data[uv.length++] = (top ? z : y) / tile;
       }
-      v.applyMatrix4(matrix);
-      n.applyMatrix3(normals).normalize();
-      bucket.position.push(v.x, v.y, v.z);
-      bucket.normal.push(n.x * 127, n.y * 127, n.z * 127, 0);
-      bucket.color.push(tint.r * 65535, tint.g * 65535, tint.b * 65535, 65535);
+      position.data[position.length++] = m[0] * px + m[4] * py + m[8] * pz + m[12];
+      position.data[position.length++] = m[1] * px + m[5] * py + m[9] * pz + m[13];
+      position.data[position.length++] = m[2] * px + m[6] * py + m[10] * pz + m[14];
+      const nx = k[0] * qx + k[3] * qy + k[6] * qz;
+      const ny = k[1] * qx + k[4] * qy + k[7] * qz;
+      const nz = k[2] * qx + k[5] * qy + k[8] * qz;
+      const unit = (1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1)) * 127;
+      normal.data[normal.length++] = nx * unit;
+      normal.data[normal.length++] = ny * unit;
+      normal.data[normal.length++] = nz * unit;
+      normal.data[normal.length++] = 0;
+      paint.data[paint.length++] = red;
+      paint.data[paint.length++] = green;
+      paint.data[paint.length++] = blue;
+      paint.data[paint.length++] = 65535;
     }
     return this;
   }
@@ -146,23 +200,22 @@ export class Kit {
   }
 
   add(source: THREE.BufferGeometry, material: MaterialKey, color: string, at: Placement = {}) {
-    const flat = source.index ? source.toNonIndexed() : source;
-    return this.put(flat, material, color, at, [1, 1, 1]);
+    return this.put(source, material, color, at, [1, 1, 1]);
   }
 
   /** A box standing on `y`. `round` softens its edges, for things seen up close. */
   box(w: number, h: number, d: number, material: MaterialKey, color: string, at: Placement = {}, round = 0) {
     if (round === 0) return this.put(UNIT_BOX, material, color, at, [w, h, d]);
     const r = Math.min(round, w / 2.01, h / 2.01, d / 2.01);
-    return this.add(new RoundedBoxGeometry(w, h, d, 2, r).translate(0, h / 2, 0), material, color, at);
+    return this.add(shape(`box ${w} ${h} ${d} ${r}`, () => new RoundedBoxGeometry(w, h, d, 2, r).translate(0, h / 2, 0)), material, color, at);
   }
 
   cylinder(top: number, bottom: number, h: number, material: MaterialKey, color: string, at: Placement = {}, sides = 14) {
-    return this.add(new THREE.CylinderGeometry(top, bottom, h, sides).translate(0, h / 2, 0), material, color, at);
+    return this.add(shape(`cylinder ${top} ${bottom} ${h} ${sides}`, () => new THREE.CylinderGeometry(top, bottom, h, sides).translate(0, h / 2, 0)), material, color, at);
   }
 
   ball(r: number, material: MaterialKey, color: string, at: Placement = {}, detail = 10) {
-    return this.add(new THREE.SphereGeometry(r, detail, Math.ceil(detail * 0.7)), material, color, at);
+    return this.add(shape(`ball ${r} ${detail}`, () => new THREE.SphereGeometry(r, detail, Math.ceil(detail * 0.7))), material, color, at);
   }
 
   /** A panel facing +z showing one cell of a sheet: [u, v, width, height] in UV units. */
@@ -209,18 +262,15 @@ export class Kit {
     const parts = [...this.buckets.values(), ...this.details.values()];
     parts.forEach((bucket, i) => {
       const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute("position", new THREE.BufferAttribute(bucket.position.take(), 3).onUpload(release));
+      const position = bucket.position.take();
+      geometry.setAttribute("position", new THREE.BufferAttribute(position, 3).onUpload(release));
       geometry.setAttribute("normal", new THREE.BufferAttribute(bucket.normal.take(), 4, true).onUpload(release));
       geometry.setAttribute("uv", new THREE.BufferAttribute(bucket.uv.take(), 2).onUpload(release));
       geometry.setAttribute("color", new THREE.BufferAttribute(bucket.color.take(), 4, true).onUpload(release));
-      geometry.computeBoundingSphere();
-      const centre = geometry.boundingSphere?.center.clone();
-      if (spread && centre) {
-        geometry.translate(-centre.x, -centre.y, -centre.z);
-        geometry.boundingSphere?.center.set(0, 0, 0);
-      }
+      const middle = spread ? centre(geometry, position) : null;
+      if (!middle) geometry.computeBoundingSphere();
       const mesh = new THREE.Mesh(geometry, materials.get(bucket.material, bucket.district));
-      if (spread && centre) mesh.position.copy(centre);
+      if (middle) mesh.position.copy(middle);
       const detail = i >= this.buckets.size;
       mesh.castShadow = shadows && (detail || !caster) && bucket.material !== "glass";
       mesh.receiveShadow = true;
@@ -242,8 +292,8 @@ export class Kit {
       at += part.length;
     }
     const geometry = new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(position, 3).onUpload(release));
-    geometry.computeBoundingSphere();
     const mesh = new THREE.Mesh(geometry, CASTER);
+    mesh.position.copy(centre(geometry, position));
     mesh.castShadow = true;
     mesh.visible = false;
     mesh.userData.caster = true;

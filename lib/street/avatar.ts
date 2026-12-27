@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { LOOKS, type LookId } from "./config";
+import { DOWNLOADS } from "./downloads";
 import { Motion, type Movement } from "./motion";
 
 const SCALE = 1.45; // makes him about 2.4 m tall, big head included
@@ -48,7 +49,7 @@ export class Avatar {
   private clock = 0;
 
   static async load(onProgress: (share: number) => void) {
-    const gltf = await loader.loadAsync("/street/poza.glb", (e) => {
+    const gltf = await loader.loadAsync(DOWNLOADS.poza, (e) => {
       if (e.lengthComputable) onProgress(e.loaded / e.total);
     });
     return new Avatar(gltf.scene, gltf.animations);
